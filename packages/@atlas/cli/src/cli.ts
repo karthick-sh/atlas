@@ -1,0 +1,273 @@
+#!/usr/bin/env node
+
+import { Command } from 'commander';
+import chalk from 'chalk';
+import ora from 'ora';
+import * as fs from 'fs';
+import * as path from 'path';
+import { RekordboxParser, RekordboxWriter } from '@atlas/rekordbox';
+import { DenonParser, DenonWriter } from '@atlas/denon';
+import { Library } from '@atlas/model';
+
+const program = new Command();
+
+program
+  .name('atlas')
+  .description('Atlas - DJ library management and conversion toolkit')
+  .version('1.0.0');
+
+// Convert command
+program
+  .command('convert')
+  .description('Convert between Rekordbox XML and Denon Engine DJ formats')
+  .requiredOption('-i, --input <path>', 'Input file or directory path')
+  .requiredOption('-o, --output <path>', 'Output file or directory path')
+  .option('-f, --format <format>', 'Output format (rekordbox|denon)', 'auto')
+  .option('--dry-run', 'Show what would be converted without actually converting')
+  .action(async (options) => {
+    await handleConvert(options);
+  });
+
+// Info command
+program
+  .command('info')
+  .description('Display information about a library file')
+  .requiredOption('-i, --input <path>', 'Input file or directory path')
+  .action(async (options) => {
+    await handleInfo(options);
+  });
+
+// Validate command
+program
+  .command('validate')
+  .description('Validate a library file for issues')
+  .requiredOption('-i, --input <path>', 'Input file or directory path')
+  .action(async (options) => {
+    await handleValidate(options);
+  });
+
+async function handleConvert(options: any) {
+  try {
+    const spinner = ora('Analyzing input...').start();
+    
+    // Detect input format
+    const inputFormat = detectFormat(options.input);
+    if (!inputFormat) {
+      spinner.fail('Could not detect input format');
+      process.exit(1);
+    }
+    
+    // Determine output format
+    let outputFormat = options.format;
+    if (outputFormat === 'auto') {
+      outputFormat = inputFormat === 'rekordbox' ? 'denon' : 'rekordbox';
+    }
+    
+    spinner.text = `Converting from ${inputFormat} to ${outputFormat}...`;
+    
+    if (options.dryRun) {
+      spinner.succeed(`Would convert ${inputFormat} library to ${outputFormat} format`);
+      console.log(`Input: ${options.input}`);
+      console.log(`Output: ${options.output}`);
+      return;
+    }
+    
+    // Parse input
+    spinner.text = 'Parsing input library...';
+    let library: Library;
+    
+    if (inputFormat === 'rekordbox') {
+      const parser = new RekordboxParser();
+      library = await parser.parseFile(options.input);
+    } else {
+      const parser = new DenonParser();
+      library = await parser.parseDatabase(options.input);
+    }
+    
+    spinner.text = `Parsed ${library.totalTracks} tracks and ${library.totalPlaylists} playlists`;
+    
+    // Write output
+    spinner.text = 'Writing output...';
+    
+    if (outputFormat === 'rekordbox') {
+      const writer = new RekordboxWriter();
+      await writer.writeFile(library, options.output);
+    } else {
+      const writer = new DenonWriter();
+      await writer.writeDatabase(library, options.output);
+    }
+    
+    spinner.succeed(`Successfully converted ${inputFormat} library to ${outputFormat} format`);
+    console.log(`Input: ${options.input}`);
+    console.log(`Output: ${options.output}`);
+    console.log(`Tracks: ${library.totalTracks}`);
+    console.log(`Playlists: ${library.totalPlaylists}`);
+    
+  } catch (error) {
+    const spinner = ora().fail('Conversion failed');
+    console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
+
+async function handleInfo(options: any) {
+  try {
+    const spinner = ora('Reading library...').start();
+    
+    const inputFormat = detectFormat(options.input);
+    if (!inputFormat) {
+      spinner.fail('Could not detect input format');
+      process.exit(1);
+    }
+    
+    let library: Library;
+    
+    if (inputFormat === 'rekordbox') {
+      const parser = new RekordboxParser();
+      library = await parser.parseFile(options.input);
+    } else {
+      const parser = new DenonParser();
+      library = await parser.parseDatabase(options.input);
+    }
+    
+    spinner.succeed('Library loaded');
+    
+    // Display library information
+    console.log('\n' + chalk.blue.bold('Library Information'));
+    console.log('='.repeat(50));
+    console.log(`${chalk.green('Name:')} ${library.name}`);
+    console.log(`${chalk.green('Format:')} ${library.importSource}`);
+    console.log(`${chalk.green('Version:')} ${library.version}`);
+    console.log(`${chalk.green('Total Tracks:')} ${library.totalTracks}`);
+    console.log(`${chalk.green('Total Playlists:')} ${library.totalPlaylists}`);
+    console.log(`${chalk.green('Created:')} ${library.dateCreated.toLocaleDateString()}`);
+    console.log(`${chalk.green('Modified:')} ${library.lastModified.toLocaleDateString()}`);
+    
+    // Track statistics
+    const tracks = Array.from(library.tracks.values());
+    const genres = new Set(tracks.map(t => t.genre).filter(Boolean));
+    const years = tracks.map(t => t.year).filter(Boolean);
+    const minYear = Math.min(...years);
+    const maxYear = Math.max(...years);
+    
+    console.log('\n' + chalk.blue.bold('Track Statistics'));
+    console.log('='.repeat(50));
+    console.log(`${chalk.green('Unique Genres:')} ${genres.size}`);
+    console.log(`${chalk.green('Year Range:')} ${minYear} - ${maxYear}`);
+    console.log(`${chalk.green('Tracks with BPM:')} ${tracks.filter(t => t.bpm).length}`);
+    console.log(`${chalk.green('Tracks with Key:')} ${tracks.filter(t => t.key).length}`);
+    console.log(`${chalk.green('Tracks with Cues:')} ${tracks.filter(t => t.cuePoints.length > 0).length}`);
+    
+  } catch (error) {
+    const spinner = ora().fail('Failed to read library');
+    console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
+
+async function handleValidate(options: any) {
+  try {
+    const spinner = ora('Validating library...').start();
+    
+    const inputFormat = detectFormat(options.input);
+    if (!inputFormat) {
+      spinner.fail('Could not detect input format');
+      process.exit(1);
+    }
+    
+    let library: Library;
+    
+    if (inputFormat === 'rekordbox') {
+      const parser = new RekordboxParser();
+      library = await parser.parseFile(options.input);
+    } else {
+      const parser = new DenonParser();
+      library = await parser.parseDatabase(options.input);
+    }
+    
+    spinner.text = 'Validating tracks...';
+    
+    const issues: string[] = [];
+    const tracks = Array.from(library.tracks.values());
+    
+    // Check for missing files
+    let missingFiles = 0;
+    for (const track of tracks) {
+      if (!fs.existsSync(track.filePath)) {
+        missingFiles++;
+      }
+    }
+    
+    if (missingFiles > 0) {
+      issues.push(`${missingFiles} tracks have missing audio files`);
+    }
+    
+    // Check for tracks without metadata
+    const tracksWithoutArtist = tracks.filter(t => !t.artist || t.artist.trim() === '').length;
+    const tracksWithoutTitle = tracks.filter(t => !t.title || t.title.trim() === '').length;
+    const tracksWithoutBPM = tracks.filter(t => !t.bpm).length;
+    
+    if (tracksWithoutArtist > 0) {
+      issues.push(`${tracksWithoutArtist} tracks are missing artist information`);
+    }
+    
+    if (tracksWithoutTitle > 0) {
+      issues.push(`${tracksWithoutTitle} tracks are missing title information`);
+    }
+    
+    if (tracksWithoutBPM > 0) {
+      issues.push(`${tracksWithoutBPM} tracks are missing BPM information`);
+    }
+    
+    // Check playlists
+    const playlists = Array.from(library.playlists.values());
+    const emptyPlaylists = playlists.filter(p => p.trackCount === 0).length;
+    
+    if (emptyPlaylists > 0) {
+      issues.push(`${emptyPlaylists} playlists are empty`);
+    }
+    
+    spinner.succeed('Validation complete');
+    
+    if (issues.length === 0) {
+      console.log('\n' + chalk.green.bold('✓ No issues found!'));
+    } else {
+      console.log('\n' + chalk.yellow.bold('Issues found:'));
+      console.log('='.repeat(50));
+      issues.forEach(issue => {
+        console.log(`${chalk.yellow('⚠')} ${issue}`);
+      });
+    }
+    
+  } catch (error) {
+    const spinner = ora().fail('Validation failed');
+    console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
+
+function detectFormat(inputPath: string): 'rekordbox' | 'denon' | null {
+  try {
+    const stats = fs.statSync(inputPath);
+    
+    if (stats.isFile()) {
+      const ext = path.extname(inputPath).toLowerCase();
+      if (ext === '.xml') {
+        return 'rekordbox';
+      }
+    } else if (stats.isDirectory()) {
+      // Check for Engine DJ database files
+      const files = fs.readdirSync(inputPath);
+      if (files.some(f => f.endsWith('.edb') || f === 'm.db')) {
+        return 'denon';
+      }
+    }
+    
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Parse command line arguments
+program.parse();
