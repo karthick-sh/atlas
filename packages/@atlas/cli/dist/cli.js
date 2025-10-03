@@ -1,11 +1,47 @@
 #!/usr/bin/env node
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const commander_1 = require("commander");
-const chalk_1 = require("chalk");
-const ora_1 = require("ora");
-const fs = require("fs");
-const path = require("path");
+const chalk_1 = __importDefault(require("chalk"));
+const ora_1 = __importDefault(require("ora"));
+const fs = __importStar(require("fs"));
+const path = __importStar(require("path"));
 const rekordbox_1 = require("@atlas/rekordbox");
 const denon_1 = require("@atlas/denon");
 const program = new commander_1.Command();
@@ -72,7 +108,7 @@ async function handleConvert(options) {
             const parser = new denon_1.DenonParser();
             library = await parser.parseDatabase(options.input);
         }
-        spinner.text = `Parsed ${library.totalTracks} tracks and ${library.totalPlaylists} playlists`;
+        spinner.text = `Parsed ${library.tracks.length} tracks and ${library.playlists.length} playlists`;
         // Write output
         spinner.text = 'Writing output...';
         if (outputFormat === 'rekordbox') {
@@ -86,8 +122,8 @@ async function handleConvert(options) {
         spinner.succeed(`Successfully converted ${inputFormat} library to ${outputFormat} format`);
         console.log(`Input: ${options.input}`);
         console.log(`Output: ${options.output}`);
-        console.log(`Tracks: ${library.totalTracks}`);
-        console.log(`Playlists: ${library.totalPlaylists}`);
+        console.log(`Tracks: ${library.tracks.length}`);
+        console.log(`Playlists: ${library.playlists.length}`);
     }
     catch (error) {
         const spinner = (0, ora_1.default)().fail('Conversion failed');
@@ -116,23 +152,19 @@ async function handleInfo(options) {
         // Display library information
         console.log('\n' + chalk_1.default.blue.bold('Library Information'));
         console.log('='.repeat(50));
-        console.log(`${chalk_1.default.green('Name:')} ${library.name}`);
-        console.log(`${chalk_1.default.green('Format:')} ${library.importSource}`);
-        console.log(`${chalk_1.default.green('Version:')} ${library.version}`);
-        console.log(`${chalk_1.default.green('Total Tracks:')} ${library.totalTracks}`);
-        console.log(`${chalk_1.default.green('Total Playlists:')} ${library.totalPlaylists}`);
-        console.log(`${chalk_1.default.green('Created:')} ${library.dateCreated.toLocaleDateString()}`);
-        console.log(`${chalk_1.default.green('Modified:')} ${library.lastModified.toLocaleDateString()}`);
+        console.log(`${chalk_1.default.green('Format:')} ${inputFormat}`);
+        console.log(`${chalk_1.default.green('Total Tracks:')} ${library.tracks.length}`);
+        console.log(`${chalk_1.default.green('Total Playlists:')} ${library.playlists.length}`);
         // Track statistics
-        const tracks = Array.from(library.tracks.values());
+        const tracks = library.tracks;
         const genres = new Set(tracks.map(t => t.genre).filter(Boolean));
-        const years = tracks.map(t => t.year).filter(Boolean);
-        const minYear = Math.min(...years);
-        const maxYear = Math.max(...years);
+        const years = tracks.map(t => t.year).filter((year) => typeof year === 'number');
+        const minYear = years.length > 0 ? Math.min(...years) : 0;
+        const maxYear = years.length > 0 ? Math.max(...years) : 0;
         console.log('\n' + chalk_1.default.blue.bold('Track Statistics'));
         console.log('='.repeat(50));
         console.log(`${chalk_1.default.green('Unique Genres:')} ${genres.size}`);
-        console.log(`${chalk_1.default.green('Year Range:')} ${minYear} - ${maxYear}`);
+        console.log(`${chalk_1.default.green('Year Range:')} ${years.length > 0 ? `${minYear} - ${maxYear}` : 'No year data'}`);
         console.log(`${chalk_1.default.green('Tracks with BPM:')} ${tracks.filter(t => t.bpm).length}`);
         console.log(`${chalk_1.default.green('Tracks with Key:')} ${tracks.filter(t => t.key).length}`);
         console.log(`${chalk_1.default.green('Tracks with Cues:')} ${tracks.filter(t => t.cuePoints.length > 0).length}`);
@@ -162,7 +194,7 @@ async function handleValidate(options) {
         }
         spinner.text = 'Validating tracks...';
         const issues = [];
-        const tracks = Array.from(library.tracks.values());
+        const tracks = library.tracks;
         // Check for missing files
         let missingFiles = 0;
         for (const track of tracks) {
@@ -187,8 +219,8 @@ async function handleValidate(options) {
             issues.push(`${tracksWithoutBPM} tracks are missing BPM information`);
         }
         // Check playlists
-        const playlists = Array.from(library.playlists.values());
-        const emptyPlaylists = playlists.filter(p => p.trackCount === 0).length;
+        const playlists = library.playlists;
+        const emptyPlaylists = playlists.filter(p => p.trackIds.length === 0).length;
         if (emptyPlaylists > 0) {
             issues.push(`${emptyPlaylists} playlists are empty`);
         }
@@ -215,8 +247,12 @@ function detectFormat(inputPath) {
         const stats = fs.statSync(inputPath);
         if (stats.isFile()) {
             const ext = path.extname(inputPath).toLowerCase();
+            const basename = path.basename(inputPath);
             if (ext === '.xml') {
                 return 'rekordbox';
+            }
+            if (ext === '.edb' || basename === 'm.db') {
+                return 'denon';
             }
         }
         else if (stats.isDirectory()) {

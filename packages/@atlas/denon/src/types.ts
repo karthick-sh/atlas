@@ -1,114 +1,94 @@
 /**
  * Denon Engine DJ database schema types
- * Based on the SQLite database structure used by Engine DJ
+ * Based on the actual SQLite database structure used by Engine DJ
+ * Note: Artist, album, genre are stored directly in Track table, not as separate tables
  */
 
 export interface DenonTrack {
+  // Primary key
   id: number;
-  artistId: number;
-  albumId: number;
-  genreId: number;
+
+  // Metadata stored directly in Track table
   title: string;
-  duration: number; // in seconds
-  bpm: number;
-  year?: number;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  comment?: string;
+  label?: string;
+  composer?: string;
+  remixer?: string;
+
+  // Audio properties
+  bpm?: number;
+  key?: string;
+  duration?: number; // in seconds
+  bitrate?: number;
+  sampleRate?: number;
+
+  // File information
   path: string;
   filename: string;
-  bitrate?: number;
-  bpmAnalyzed: number;
-  trackType: number;
-  isExternalTrack: number;
-  uuidOfExternalDatabase?: string;
-  idTrackInExternalDatabase?: number;
-  idAlbumArt?: number;
-  fileBytes: number;
-  pdbImportKey: number;
-  playOrder: number;
-  length: number;
-  lengthCalculated: number;
-  dateCreated: string;
-  dateAdded: string;
-  isAvailable: number;
-  isMetadataOfPackedTrackChanged: number;
-  isPerfomanceDataOfPackedTrackChanged: number;
-  playedIndicator: number;
-  isMetadataImported: number;
-  pdbImportKey2?: number;
-  currentPlayedIndicator?: number;
-  isMdxImported?: number;
-  mdxPlayedIndicator?: number;
-  isTemporary?: number;
+  fileType?: string;
+  fileBytes?: number;
+
+  // Streaming service metadata
+  streamingSource?: string; // "SoundCloud", "Beatport LINK", "AppleMusic", etc.
+  uri?: string; // streaming://ServiceName/Track/ID
+
+  // DJ metadata
+  rating?: number;
+  playCount?: number;
+
+  // Dates
+  year?: number;
+  dateCreated?: string;
+  dateAdded?: string;
+  lastModified?: string;
+  lastPlayed?: string;
+
+  // Album art
+  albumArtId?: number;
+
+  // Analysis flags
+  isAnalyzed?: number;
+  isAvailable?: number;
+
+  // Other metadata
+  trackNumber?: number;
+  discNumber?: number;
+  color?: number;
 }
 
-export interface DenonArtist {
-  id: number;
-  name: string;
-}
-
-export interface DenonAlbum {
-  id: number;
-  name: string;
-}
-
-export interface DenonGenre {
-  id: number;
-  name: string;
-}
-
-export interface DenonCue {
-  id: number;
+// Note: Cue points and loops are stored in PerformanceData BLOB, not as separate table rows
+// We'll need to parse the BLOB to extract cue points
+export interface DenonPerformanceData {
   trackId: number;
-  inPosition: number; // in milliseconds
-  outPosition: number; // in milliseconds
-  type: number; // 0 = cue, 1 = loop
-  status: number;
-  restrict: number;
-  adjust: number;
-  name: string;
-  descriptionText: string;
-  color: string;
-  originalInPosition: number;
-  originalOutPosition: number;
-  deleted: number;
-  isSavedLoop: number;
-  uuidOfExternalDatabase?: string;
-  hotcue?: number;
-}
-
-export interface DenonBeatGrid {
-  id: number;
-  trackId: number;
-  nonAdjustedMainBeat: number;
-  nonAdjustedFirstBeat: number;
-  adjustedMainBeat: number;
-  adjustedFirstBeat: number;
-  trackLength: number;
-  fileBytes: number;
+  trackData?: Buffer; // BLOB
+  overviewWaveFormData?: Buffer; // BLOB
+  beatData?: Buffer; // BLOB containing beat grid info
+  quickCues?: Buffer; // BLOB containing cue points
+  loops?: Buffer; // BLOB containing loops
+  thirdPartySourceId?: number;
+  activeOnLoadLoops?: number;
 }
 
 export interface DenonPlaylist {
   id: number;
   title: string;
-  type: number; // 0 = folder, 1 = playlist
   parentListId?: number;
-  isPersisted: number;
+  isPersisted?: number;
   nextListId?: number;
-  lastEditTime: string;
-  isExplicitlyExported: number;
+  lastEditTime?: string;
+  isExplicitlyExported?: number;
 }
 
-export interface DenonPlaylistTrack {
+export interface DenonPlaylistEntity {
   id: number;
   listId: number;
   trackId: number;
-  trackNumber: number;
-}
-
-export interface DenonKey {
-  id: number;
-  trackId: number;
-  keyText: string;
-  keyCode: number;
+  databaseUuid?: string;
+  nextEntityId?: number;
+  membershipReference?: number;
 }
 
 /**

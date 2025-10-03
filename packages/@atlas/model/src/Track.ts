@@ -1,7 +1,9 @@
 /**
- * Core track metadata model
+ * Intermediate track model representing the intersection of data
+ * that can be converted between Denon Engine DJ and Rekordbox
  */
 export interface Track {
+  // Core metadata (present in both Denon and Rekordbox)
   id: string;
   title: string;
   artist: string;
@@ -11,67 +13,45 @@ export interface Track {
   bpm?: number;
   key?: string;
   duration?: number; // in seconds
-  filePath: string;
+  filePath: string; // For local files: full path; For streaming: special URI format
   fileSize?: number; // in bytes
   bitrate?: number;
-  sampleRate?: number;
-  
-  // DJ-specific metadata
+
+  // Streaming service info (if this is a streaming track)
+  streamingService?: string; // "soundcloud", "beatport", "tidal", "applemusic", etc.
+  streamingId?: string; // The track ID on the streaming service
+
+  // DJ-specific metadata (present in both)
   cuePoints: CuePoint[];
   beatGrid?: BeatGrid;
-  waveform?: Waveform;
-  
-  // Analysis data
-  energy?: number; // 1-10 scale
-  danceability?: number; // 0-1 scale
-  valence?: number; // 0-1 scale (mood)
-  
-  // Import metadata
+
+  // Dates (present in both)
   dateAdded: Date;
   lastModified: Date;
-  importSource: 'rekordbox' | 'denon' | 'manual' | 'other';
-  
-  // Additional metadata
+
+  // Additional metadata (present in both)
   comment?: string;
-  rating?: number; // 1-5 stars
+  rating?: number; // 0-5 stars
   playCount?: number;
-  lastPlayed?: Date;
-  
-  // Color coding (common in DJ software)
-  color?: string;
-  
-  // Custom tags/labels
-  tags: string[];
 }
 
 /**
- * Cue point information
+ * Cue point information (intersection of Denon and Rekordbox)
  */
 export interface CuePoint {
   id: string;
   name?: string;
   position: number; // in seconds
-  type: 'cue' | 'loop' | 'hotcue';
-  color?: string;
-  hotcueNumber?: number; // for hot cues (1-8 typically)
-  loopLength?: number; // for loop cues, in seconds
+  type: 'cue' | 'loop';
+  color?: string; // hex color code
+  hotcueNumber?: number; // for hot cues (typically 1-8)
+  loopLength?: number; // for loop cues, in seconds (loop end - loop start)
 }
 
 /**
- * Beat grid information for tempo analysis
+ * Beat grid information (intersection of Denon and Rekordbox)
  */
 export interface BeatGrid {
   bpm: number;
   firstBeatPosition: number; // in seconds
-  isAnalyzed: boolean;
-  confidence?: number; // 0-1, confidence in the analysis
-}
-
-/**
- * Waveform data for visualization
- */
-export interface Waveform {
-  peaks: number[]; // normalized peak values
-  resolution: number; // samples per second
-  channels: number; // mono = 1, stereo = 2
 }

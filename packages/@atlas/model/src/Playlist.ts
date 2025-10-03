@@ -1,50 +1,18 @@
 /**
- * Playlist model
+ * Intermediate playlist model (intersection of Denon and Rekordbox)
  */
 export interface Playlist {
   id: string;
   name: string;
-  description?: string;
-  type: 'folder' | 'playlist' | 'smartPlaylist';
-  
-  // Hierarchy
+  type: 'folder' | 'playlist';
+
+  // Hierarchy (present in both)
   parentId?: string; // for nested playlists/folders
-  children?: Playlist[]; // for folders containing other playlists
-  
-  // Playlist content
+
+  // Playlist content (present in both)
   trackIds: string[];
-  trackCount: number;
-  
-  // Metadata
+
+  // Metadata (present in both)
   dateCreated: Date;
   lastModified: Date;
-  color?: string;
-  
-  // Smart playlist criteria (for dynamic playlists)
-  smartCriteria?: SmartPlaylistCriteria;
-  
-  // Import metadata
-  importSource: 'rekordbox' | 'denon' | 'manual' | 'other';
-  originalId?: string; // ID from the original source
-}
-
-/**
- * Smart playlist criteria for dynamic playlists
- */
-export interface SmartPlaylistCriteria {
-  rules: SmartPlaylistRule[];
-  operator: 'and' | 'or'; // how to combine rules
-  limit?: number; // max number of tracks
-  sortBy?: string; // field to sort by
-  sortOrder?: 'asc' | 'desc';
-}
-
-/**
- * Individual rule for smart playlists
- */
-export interface SmartPlaylistRule {
-  field: string; // track field to match against
-  operator: 'equals' | 'contains' | 'startsWith' | 'endsWith' | 'greaterThan' | 'lessThan' | 'between';
-  value: string | number | Date;
-  value2?: string | number | Date; // for 'between' operator
 }

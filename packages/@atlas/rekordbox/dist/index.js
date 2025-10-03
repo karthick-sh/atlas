@@ -14,12 +14,7 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Playlist = exports.Track = exports.Library = void 0;
 __exportStar(require("./parser"), exports);
 __exportStar(require("./writer"), exports);
+__exportStar(require("./converter"), exports);
 __exportStar(require("./types"), exports);
-// Re-export commonly used types from model
-var model_1 = require("@atlas/model");
-Object.defineProperty(exports, "Library", { enumerable: true, get: function () { return model_1.Library; } });
-Object.defineProperty(exports, "Track", { enumerable: true, get: function () { return model_1.Track; } });
-Object.defineProperty(exports, "Playlist", { enumerable: true, get: function () { return model_1.Playlist; } });

@@ -83,12 +83,12 @@ async function handleConvert(options: any) {
       const parser = new DenonParser();
       library = await parser.parseDatabase(options.input);
     }
-    
-    spinner.text = `Parsed ${library.totalTracks} tracks and ${library.totalPlaylists} playlists`;
-    
+
+    spinner.text = `Parsed ${library.tracks.length} tracks and ${library.playlists.length} playlists`;
+
     // Write output
     spinner.text = 'Writing output...';
-    
+
     if (outputFormat === 'rekordbox') {
       const writer = new RekordboxWriter();
       await writer.writeFile(library, options.output);
@@ -96,12 +96,12 @@ async function handleConvert(options: any) {
       const writer = new DenonWriter();
       await writer.writeDatabase(library, options.output);
     }
-    
+
     spinner.succeed(`Successfully converted ${inputFormat} library to ${outputFormat} format`);
     console.log(`Input: ${options.input}`);
     console.log(`Output: ${options.output}`);
-    console.log(`Tracks: ${library.totalTracks}`);
-    console.log(`Playlists: ${library.totalPlaylists}`);
+    console.log(`Tracks: ${library.tracks.length}`);
+    console.log(`Playlists: ${library.playlists.length}`);
     
   } catch (error) {
     const spinner = ora().fail('Conversion failed');
@@ -131,29 +131,25 @@ async function handleInfo(options: any) {
     }
     
     spinner.succeed('Library loaded');
-    
+
     // Display library information
     console.log('\n' + chalk.blue.bold('Library Information'));
     console.log('='.repeat(50));
-    console.log(`${chalk.green('Name:')} ${library.name}`);
-    console.log(`${chalk.green('Format:')} ${library.importSource}`);
-    console.log(`${chalk.green('Version:')} ${library.version}`);
-    console.log(`${chalk.green('Total Tracks:')} ${library.totalTracks}`);
-    console.log(`${chalk.green('Total Playlists:')} ${library.totalPlaylists}`);
-    console.log(`${chalk.green('Created:')} ${library.dateCreated.toLocaleDateString()}`);
-    console.log(`${chalk.green('Modified:')} ${library.lastModified.toLocaleDateString()}`);
-    
+    console.log(`${chalk.green('Format:')} ${inputFormat}`);
+    console.log(`${chalk.green('Total Tracks:')} ${library.tracks.length}`);
+    console.log(`${chalk.green('Total Playlists:')} ${library.playlists.length}`);
+
     // Track statistics
-    const tracks = Array.from(library.tracks.values());
+    const tracks = library.tracks;
     const genres = new Set(tracks.map(t => t.genre).filter(Boolean));
-    const years = tracks.map(t => t.year).filter(Boolean);
-    const minYear = Math.min(...years);
-    const maxYear = Math.max(...years);
-    
+    const years = tracks.map(t => t.year).filter((year): year is number => typeof year === 'number');
+    const minYear = years.length > 0 ? Math.min(...years) : 0;
+    const maxYear = years.length > 0 ? Math.max(...years) : 0;
+
     console.log('\n' + chalk.blue.bold('Track Statistics'));
     console.log('='.repeat(50));
     console.log(`${chalk.green('Unique Genres:')} ${genres.size}`);
-    console.log(`${chalk.green('Year Range:')} ${minYear} - ${maxYear}`);
+    console.log(`${chalk.green('Year Range:')} ${years.length > 0 ? `${minYear} - ${maxYear}` : 'No year data'}`);
     console.log(`${chalk.green('Tracks with BPM:')} ${tracks.filter(t => t.bpm).length}`);
     console.log(`${chalk.green('Tracks with Key:')} ${tracks.filter(t => t.key).length}`);
     console.log(`${chalk.green('Tracks with Cues:')} ${tracks.filter(t => t.cuePoints.length > 0).length}`);
@@ -186,10 +182,10 @@ async function handleValidate(options: any) {
     }
     
     spinner.text = 'Validating tracks...';
-    
+
     const issues: string[] = [];
-    const tracks = Array.from(library.tracks.values());
-    
+    const tracks = library.tracks;
+
     // Check for missing files
     let missingFiles = 0;
     for (const track of tracks) {
@@ -197,32 +193,32 @@ async function handleValidate(options: any) {
         missingFiles++;
       }
     }
-    
+
     if (missingFiles > 0) {
       issues.push(`${missingFiles} tracks have missing audio files`);
     }
-    
+
     // Check for tracks without metadata
     const tracksWithoutArtist = tracks.filter(t => !t.artist || t.artist.trim() === '').length;
     const tracksWithoutTitle = tracks.filter(t => !t.title || t.title.trim() === '').length;
     const tracksWithoutBPM = tracks.filter(t => !t.bpm).length;
-    
+
     if (tracksWithoutArtist > 0) {
       issues.push(`${tracksWithoutArtist} tracks are missing artist information`);
     }
-    
+
     if (tracksWithoutTitle > 0) {
       issues.push(`${tracksWithoutTitle} tracks are missing title information`);
     }
-    
+
     if (tracksWithoutBPM > 0) {
       issues.push(`${tracksWithoutBPM} tracks are missing BPM information`);
     }
-    
+
     // Check playlists
-    const playlists = Array.from(library.playlists.values());
-    const emptyPlaylists = playlists.filter(p => p.trackCount === 0).length;
-    
+    const playlists = library.playlists;
+    const emptyPlaylists = playlists.filter(p => p.trackIds.length === 0).length;
+
     if (emptyPlaylists > 0) {
       issues.push(`${emptyPlaylists} playlists are empty`);
     }
@@ -249,11 +245,15 @@ async function handleValidate(options: any) {
 function detectFormat(inputPath: string): 'rekordbox' | 'denon' | null {
   try {
     const stats = fs.statSync(inputPath);
-    
+
     if (stats.isFile()) {
       const ext = path.extname(inputPath).toLowerCase();
+      const basename = path.basename(inputPath);
       if (ext === '.xml') {
         return 'rekordbox';
+      }
+      if (ext === '.edb' || basename === 'm.db') {
+        return 'denon';
       }
     } else if (stats.isDirectory()) {
       // Check for Engine DJ database files
@@ -262,7 +262,7 @@ function detectFormat(inputPath: string): 'rekordbox' | 'denon' | null {
         return 'denon';
       }
     }
-    
+
     return null;
   } catch {
     return null;

@@ -1,7 +1,8 @@
 "use strict";
 /**
  * Denon Engine DJ database schema types
- * Based on the SQLite database structure used by Engine DJ
+ * Based on the actual SQLite database structure used by Engine DJ
+ * Note: Artist, album, genre are stored directly in Track table, not as separate tables
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DENON_COLORS = void 0;

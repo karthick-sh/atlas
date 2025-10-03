@@ -7,8 +7,7 @@
     "packages/@atlas/model",
     "packages/@atlas/rekordbox",
     "packages/@atlas/denon",
-    "packages/@atlas/cli",
-    "packages/@atlas/viewer"
+    "packages/@atlas/cli"
   ],
   "scripts": {
     "build": "npm run build --workspaces",
@@ -22,7 +21,8 @@
     "ts-node": "^10.9.0",
     "eslint": "^8.56.0",
     "@typescript-eslint/parser": "^6.14.0",
-    "@typescript-eslint/eslint-plugin": "^6.14.0"
+    "@typescript-eslint/eslint-plugin": "^6.14.0",
+    "vitest": "^1.6.1"
   },
   "engines": {
     "node": ">=18.0.0",

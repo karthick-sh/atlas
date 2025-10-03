@@ -1,22 +1,16 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import Database from 'better-sqlite3';
-import { Library, Track, Playlist, CuePoint, BeatGrid } from '@atlas/model';
-import { 
-  DenonTrack, 
-  DenonArtist, 
-  DenonAlbum, 
-  DenonGenre, 
-  DenonCue, 
-  DenonBeatGrid,
+import * as sqlite3 from 'sqlite3';
+import { Library, Track, Playlist } from '@atlas/model';
+import {
+  DenonTrack,
   DenonPlaylist,
-  DenonPlaylistTrack,
-  DenonKey,
-  DENON_COLORS 
+  DenonPlaylistEntity,
+  DenonPerformanceData,
 } from './types';
 
 export class DenonParser {
-  private db: Database.Database | null = null;
+  private db: sqlite3.Database | null = null;
 
   /**
    * Parse a Denon Engine DJ database directory and convert to Atlas Library format
@@ -33,11 +27,16 @@ export class DenonParser {
     const mainDbPath = this.selectMainDatabase(dbFiles);
     
     try {
-      this.db = new Database(mainDbPath, { readonly: true });
+      this.db = new sqlite3.Database(mainDbPath, sqlite3.OPEN_READONLY);
       return await this.parseLibrary(databasePath);
     } finally {
       if (this.db) {
-        this.db.close();
+        await new Promise<void>((resolve) => {
+          this.db!.close((err) => {
+            if (err) console.error('Error closing database:', err);
+            resolve();
+          });
+        });
         this.db = null;
       }
     }
@@ -74,255 +73,165 @@ export class DenonParser {
     return dbFiles[0];
   }
 
-  private async parseLibrary(originalPath: string): Promise<Library> {
+  private async parseLibrary(_originalPath: string): Promise<Library> {
     if (!this.db) throw new Error('Database not initialized');
 
-    // Create library
-    const library: Library = {
-      id: `denon-${Date.now()}`,
-      name: 'Engine DJ Library',
-      version: '1.0.0',
-      tracks: new Map(),
-      playlists: new Map(),
-      dateCreated: new Date(),
-      lastModified: new Date(),
-      totalTracks: 0,
-      totalPlaylists: 0,
-      importSource: 'denon',
-      originalFilePath: originalPath,
-      settings: {
-        enableAutoBpmAnalysis: true,
-        enableAutoKeyAnalysis: true,
-        enableWaveformGeneration: true,
-        preserveOriginalIds: true,
-        autoUpdateFileLocations: false,
-        defaultSortField: 'artist',
-        defaultSortOrder: 'asc',
-        rootMusicDirectories: [],
-        enableRelativePaths: false
-      }
-    };
+    const tracks: Track[] = [];
+    const playlists: Playlist[] = [];
 
-    // Load lookup tables
-    const artists = this.loadArtists();
-    const albums = this.loadAlbums();
-    const genres = this.loadGenres();
-
-    // Parse tracks
-    const tracks = this.loadTracks();
-    for (const denonTrack of tracks) {
-      const track = await this.convertTrack(denonTrack, artists, albums, genres);
-      library.tracks.set(track.id, track);
+    // Parse tracks (artist/album/genre are in Track table directly)
+    const denonTracks = await this.loadTracks();
+    for (const denonTrack of denonTracks) {
+      const track = this.convertTrack(denonTrack);
+      tracks.push(track);
     }
 
     // Parse playlists
-    const playlists = this.loadPlaylists();
-    for (const denonPlaylist of playlists) {
-      const playlist = this.convertPlaylist(denonPlaylist);
-      library.playlists.set(playlist.id, playlist);
+    const denonPlaylists = await this.loadPlaylists();
+    for (const denonPlaylist of denonPlaylists) {
+      const playlist = await this.convertPlaylist(denonPlaylist);
+      playlists.push(playlist);
     }
 
-    library.totalTracks = library.tracks.size;
-    library.totalPlaylists = library.playlists.size;
-
-    return library;
+    return { tracks, playlists };
   }
 
-  private loadTracks(): DenonTrack[] {
+  private async loadTracks(): Promise<DenonTrack[]> {
     if (!this.db) return [];
-    
-    const stmt = this.db.prepare(`
-      SELECT * FROM Track 
-      WHERE isAvailable = 1
-      ORDER BY id
-    `);
-    
-    return stmt.all() as DenonTrack[];
+
+    return new Promise<DenonTrack[]>((resolve, reject) => {
+      this.db!.all(`
+        SELECT * FROM Track
+        ORDER BY id
+      `, (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(rows as DenonTrack[]);
+        }
+      });
+    });
   }
 
-  private loadArtists(): Map<number, string> {
-    if (!this.db) return new Map();
-    
-    const stmt = this.db.prepare('SELECT id, name FROM Artist');
-    const artists = new Map<number, string>();
-    
-    for (const artist of stmt.all() as DenonArtist[]) {
-      artists.set(artist.id, artist.name);
+  private convertTrack(denonTrack: DenonTrack): Track {
+    // Check if this is a streaming track
+    let filePath: string;
+    let streamingService: string | undefined;
+    let streamingId: string | undefined;
+
+    if (denonTrack.streamingSource && denonTrack.uri) {
+      // This is a streaming track - extract service and ID from URI
+      // Format: streaming://ServiceName/Track/ID
+      const uriMatch = denonTrack.uri.match(/streaming:\/\/([^/]+)\/Track\/([^/]+)/);
+      if (uriMatch) {
+        const serviceName = decodeURIComponent(uriMatch[1]).toLowerCase();
+        streamingId = decodeURIComponent(uriMatch[2]);
+
+        // Normalize service names
+        if (serviceName.includes('soundcloud')) {
+          streamingService = 'soundcloud';
+        } else if (serviceName.includes('beatport')) {
+          streamingService = 'beatport';
+        } else if (serviceName.includes('applemusic') || serviceName.includes('apple music')) {
+          streamingService = 'applemusic';
+        } else if (serviceName.includes('tidal')) {
+          streamingService = 'tidal';
+        } else if (serviceName.includes('beatsource')) {
+          streamingService = 'beatsource';
+        } else {
+          streamingService = serviceName;
+        }
+
+        // Use special URI format for streaming tracks (don't use local cache path)
+        filePath = `streaming://${streamingService}/${streamingId}`;
+      } else {
+        // Fallback to file path if URI parsing fails
+        filePath = denonTrack.path && denonTrack.filename
+          ? `${denonTrack.path}/${denonTrack.filename}`
+          : denonTrack.path || denonTrack.filename || '';
+      }
+    } else {
+      // Regular local file
+      filePath = denonTrack.path && denonTrack.filename
+        ? `${denonTrack.path}/${denonTrack.filename}`
+        : denonTrack.path || denonTrack.filename || '';
     }
-    
-    return artists;
-  }
 
-  private loadAlbums(): Map<number, string> {
-    if (!this.db) return new Map();
-    
-    const stmt = this.db.prepare('SELECT id, name FROM Album');
-    const albums = new Map<number, string>();
-    
-    for (const album of stmt.all() as DenonAlbum[]) {
-      albums.set(album.id, album.name);
-    }
-    
-    return albums;
-  }
-
-  private loadGenres(): Map<number, string> {
-    if (!this.db) return new Map();
-    
-    const stmt = this.db.prepare('SELECT id, name FROM Genre');
-    const genres = new Map<number, string>();
-    
-    for (const genre of stmt.all() as DenonGenre[]) {
-      genres.set(genre.id, genre.name);
-    }
-    
-    return genres;
-  }
-
-  private async convertTrack(
-    denonTrack: DenonTrack,
-    artists: Map<number, string>,
-    albums: Map<number, string>,
-    genres: Map<number, string>
-  ): Promise<Track> {
-    const cuePoints = this.loadCuePoints(denonTrack.id);
-    const beatGrid = this.loadBeatGrid(denonTrack.id);
-    const key = this.loadTrackKey(denonTrack.id);
-
-    const track: Track = {
+    return {
       id: denonTrack.id.toString(),
-      title: denonTrack.title,
-      artist: artists.get(denonTrack.artistId) || 'Unknown Artist',
-      album: albums.get(denonTrack.albumId),
-      genre: genres.get(denonTrack.genreId),
+      title: denonTrack.title || 'Unknown',
+      artist: denonTrack.artist || 'Unknown Artist',
+      album: denonTrack.album,
+      genre: denonTrack.genre,
       year: denonTrack.year,
-      bpm: denonTrack.bpmAnalyzed || denonTrack.bpm,
-      key: key?.keyText,
+      bpm: denonTrack.bpm,
+      key: denonTrack.key,
       duration: denonTrack.duration,
-      filePath: this.resolvePath(denonTrack.path, denonTrack.filename),
+      filePath,
       fileSize: denonTrack.fileBytes,
       bitrate: denonTrack.bitrate,
-      cuePoints,
-      beatGrid,
-      dateAdded: new Date(denonTrack.dateAdded),
-      lastModified: new Date(),
-      importSource: 'denon',
-      playCount: denonTrack.playedIndicator,
-      tags: []
-    };
-
-    return track;
-  }
-
-  private loadCuePoints(trackId: number): CuePoint[] {
-    if (!this.db) return [];
-    
-    const stmt = this.db.prepare(`
-      SELECT * FROM Cue 
-      WHERE trackId = ? AND deleted = 0
-      ORDER BY inPosition
-    `);
-    
-    const cues = stmt.all(trackId) as DenonCue[];
-    
-    return cues.map((cue, index) => ({
-      id: cue.id.toString(),
-      name: cue.name || `CUE ${index + 1}`,
-      position: cue.inPosition / 1000, // Convert ms to seconds
-      type: cue.type === 1 ? 'loop' : 'cue',
-      hotcueNumber: cue.hotcue,
-      loopLength: cue.type === 1 ? (cue.outPosition - cue.inPosition) / 1000 : undefined,
-      color: this.convertColor(cue.color)
-    }));
-  }
-
-  private loadBeatGrid(trackId: number): BeatGrid | undefined {
-    if (!this.db) return undefined;
-    
-    const stmt = this.db.prepare(`
-      SELECT * FROM BeatGrid 
-      WHERE trackId = ?
-      LIMIT 1
-    `);
-    
-    const beatGrid = stmt.get(trackId) as DenonBeatGrid | undefined;
-    
-    if (!beatGrid) return undefined;
-    
-    return {
-      bpm: beatGrid.adjustedMainBeat || beatGrid.nonAdjustedMainBeat,
-      firstBeatPosition: (beatGrid.adjustedFirstBeat || beatGrid.nonAdjustedFirstBeat) / 1000,
-      isAnalyzed: true,
-      confidence: 1.0
+      streamingService,
+      streamingId,
+      cuePoints: [], // TODO: Parse from PerformanceData BLOB
+      beatGrid: denonTrack.bpm ? {
+        bpm: denonTrack.bpm,
+        firstBeatPosition: 0, // TODO: Parse from PerformanceData BLOB
+      } : undefined,
+      dateAdded: denonTrack.dateAdded ? new Date(denonTrack.dateAdded) : new Date(),
+      lastModified: denonTrack.lastModified ? new Date(denonTrack.lastModified) : new Date(),
+      comment: denonTrack.comment,
+      rating: denonTrack.rating,
+      playCount: denonTrack.playCount,
     };
   }
 
-  private loadTrackKey(trackId: number): DenonKey | undefined {
-    if (!this.db) return undefined;
-    
-    const stmt = this.db.prepare(`
-      SELECT * FROM Keys 
-      WHERE trackId = ?
-      LIMIT 1
-    `);
-    
-    return stmt.get(trackId) as DenonKey | undefined;
-  }
-
-  private loadPlaylists(): DenonPlaylist[] {
+  private async loadPlaylists(): Promise<DenonPlaylist[]> {
     if (!this.db) return [];
-    
-    const stmt = this.db.prepare(`
-      SELECT * FROM List 
-      WHERE isPersisted = 1
-      ORDER BY id
-    `);
-    
-    return stmt.all() as DenonPlaylist[];
+
+    return new Promise<DenonPlaylist[]>((resolve, reject) => {
+      this.db!.all(`
+        SELECT * FROM Playlist
+        ORDER BY id
+      `, (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(rows as DenonPlaylist[]);
+        }
+      });
+    });
   }
 
-  private convertPlaylist(denonPlaylist: DenonPlaylist): Playlist {
-    const trackIds = this.loadPlaylistTracks(denonPlaylist.id);
-    
+  private async convertPlaylist(denonPlaylist: DenonPlaylist): Promise<Playlist> {
+    const trackIds = await this.loadPlaylistTracks(denonPlaylist.id);
+
     return {
       id: denonPlaylist.id.toString(),
       name: denonPlaylist.title,
-      type: denonPlaylist.type === 0 ? 'folder' : 'playlist',
+      type: 'playlist', // Denon doesn't distinguish folders in Playlist table
       parentId: denonPlaylist.parentListId?.toString(),
-      children: [],
       trackIds,
-      trackCount: trackIds.length,
-      dateCreated: new Date(denonPlaylist.lastEditTime),
-      lastModified: new Date(denonPlaylist.lastEditTime),
-      importSource: 'denon'
+      dateCreated: denonPlaylist.lastEditTime ? new Date(denonPlaylist.lastEditTime) : new Date(),
+      lastModified: denonPlaylist.lastEditTime ? new Date(denonPlaylist.lastEditTime) : new Date(),
     };
   }
 
-  private loadPlaylistTracks(playlistId: number): string[] {
+  private async loadPlaylistTracks(playlistId: number): Promise<string[]> {
     if (!this.db) return [];
-    
-    const stmt = this.db.prepare(`
-      SELECT trackId FROM ListTrackList 
-      WHERE listId = ?
-      ORDER BY trackNumber
-    `);
-    
-    const tracks = stmt.all(playlistId) as DenonPlaylistTrack[];
-    return tracks.map(track => track.trackId.toString());
-  }
 
-  private convertColor(colorCode: string): string | undefined {
-    const code = parseInt(colorCode);
-    return DENON_COLORS[code as keyof typeof DENON_COLORS];
-  }
-
-  private resolvePath(trackPath: string, filename: string): string {
-    // Handle different path formats used by Engine DJ
-    if (path.isAbsolute(trackPath)) {
-      return path.join(trackPath, filename);
-    }
-    
-    // Relative paths or special formats
-    return path.join(trackPath, filename);
+    return new Promise<string[]>((resolve, reject) => {
+      this.db!.all(`
+        SELECT trackId FROM PlaylistEntity
+        WHERE listId = ?
+        ORDER BY id
+      `, [playlistId], (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          const tracks = rows as DenonPlaylistEntity[];
+          resolve(tracks.map(track => track.trackId.toString()));
+        }
+      });
+    });
   }
 }

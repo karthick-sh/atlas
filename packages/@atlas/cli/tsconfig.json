@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
@@ -7,10 +7,5 @@
     "module": "commonjs"
   },
   "include": ["src/**/*"],
-  "exclude": ["dist", "**/*.test.ts", "**/*.spec.ts"],
-  "references": [
-    { "path": "../model" },
-    { "path": "../rekordbox" },
-    { "path": "../denon" }
-  ]
+  "exclude": ["dist", "**/*.test.ts", "**/*.spec.ts"]
 }
