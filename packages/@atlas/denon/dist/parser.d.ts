@@ -9,6 +9,7 @@ export declare class DenonParser {
     private selectMainDatabase;
     private parseLibrary;
     private loadTracks;
+    private loadPerformanceData;
     private convertTrack;
     private loadPlaylists;
     private convertPlaylist;

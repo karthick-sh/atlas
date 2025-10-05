@@ -1,13 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as sqlite3 from 'sqlite3';
-import { Library, Track, Playlist } from '@atlas/model';
+import { Library, Track, Playlist, CuePoint } from '@atlas/model';
 import {
   DenonTrack,
   DenonPlaylist,
   DenonPlaylistEntity,
   DenonPerformanceData,
+  convertKeyToCamelot,
 } from './types';
+import { parseCuePoints, parseLoops } from './cueParser';
 
 export class DenonParser {
   private db: sqlite3.Database | null = null;
@@ -44,32 +46,29 @@ export class DenonParser {
 
   private findDatabaseFiles(databasePath: string): string[] {
     const files: string[] = [];
-    
+
     if (fs.statSync(databasePath).isFile()) {
       // Single database file
       files.push(databasePath);
     } else {
-      // Database directory
+      // Database directory - look for m.db
       const entries = fs.readdirSync(databasePath);
       for (const entry of entries) {
-        if (entry.endsWith('.edb') || entry === 'm.db') {
+        if (entry === 'm.db') {
           files.push(path.join(databasePath, entry));
         }
       }
     }
-    
+
     return files;
   }
 
   private selectMainDatabase(dbFiles: string[]): string {
-    // Prefer m.db, then Database2.edb, then any .edb file
-    const preferences = ['m.db', 'Database2.edb'];
-    
-    for (const pref of preferences) {
-      const found = dbFiles.find(file => path.basename(file) === pref);
-      if (found) return found;
-    }
-    
+    // Use m.db as the main database
+    const found = dbFiles.find(file => path.basename(file) === 'm.db');
+    if (found) return found;
+
+    // Fallback to first file if m.db not found
     return dbFiles[0];
   }
 
@@ -82,7 +81,8 @@ export class DenonParser {
     // Parse tracks (artist/album/genre are in Track table directly)
     const denonTracks = await this.loadTracks();
     for (const denonTrack of denonTracks) {
-      const track = this.convertTrack(denonTrack);
+      const performanceData = await this.loadPerformanceData(denonTrack.id);
+      const track = this.convertTrack(denonTrack, performanceData);
       tracks.push(track);
     }
 
@@ -113,7 +113,24 @@ export class DenonParser {
     });
   }
 
-  private convertTrack(denonTrack: DenonTrack): Track {
+  private async loadPerformanceData(trackId: number): Promise<DenonPerformanceData | null> {
+    if (!this.db) return null;
+
+    return new Promise<DenonPerformanceData | null>((resolve, reject) => {
+      this.db!.get(`
+        SELECT * FROM PerformanceData
+        WHERE trackId = ?
+      `, [trackId], (err, row) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(row as DenonPerformanceData | undefined || null);
+        }
+      });
+    });
+  }
+
+  private convertTrack(denonTrack: DenonTrack, performanceData: DenonPerformanceData | null): Track {
     // Check if this is a streaming track
     let filePath: string;
     let streamingService: string | undefined;
@@ -157,6 +174,23 @@ export class DenonParser {
         : denonTrack.path || denonTrack.filename || '';
     }
 
+    // Parse cue points from PerformanceData BLOB
+    let cuePoints: CuePoint[] = [];
+    if (performanceData) {
+      const trackId = denonTrack.id.toString();
+
+      // Parse cue points
+      const cues = parseCuePoints(performanceData.quickCues as Buffer, trackId);
+      cuePoints = cuePoints.concat(cues);
+
+      // Parse loops
+      const loops = parseLoops(performanceData.loops as Buffer, trackId);
+      cuePoints = cuePoints.concat(loops);
+    }
+
+    // Convert numeric key to Camelot notation
+    const camelotKey = convertKeyToCamelot(denonTrack.key);
+
     return {
       id: denonTrack.id.toString(),
       title: denonTrack.title || 'Unknown',
@@ -165,14 +199,14 @@ export class DenonParser {
       genre: denonTrack.genre,
       year: denonTrack.year,
       bpm: denonTrack.bpm,
-      key: denonTrack.key,
+      key: camelotKey,
       duration: denonTrack.duration,
       filePath,
       fileSize: denonTrack.fileBytes,
       bitrate: denonTrack.bitrate,
       streamingService,
       streamingId,
-      cuePoints: [], // TODO: Parse from PerformanceData BLOB
+      cuePoints,
       beatGrid: denonTrack.bpm ? {
         bpm: denonTrack.bpm,
         firstBeatPosition: 0, // TODO: Parse from PerformanceData BLOB

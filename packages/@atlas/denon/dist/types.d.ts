@@ -82,3 +82,17 @@ export declare const DENON_COLORS: {
     readonly 10: "#FF00FF";
     readonly 11: "#FF0080";
 };
+/**
+ * Parsed cue point data from Denon PerformanceData BLOB
+ */
+export interface ParsedCuePoint {
+    position: number;
+    color: number;
+    name?: string;
+    type: 'cue' | 'loop';
+    loopLength?: number;
+}
+/**
+ * Convert Denon numeric key to Camelot notation
+ */
+export declare function convertKeyToCamelot(key: string | number | undefined): string | undefined;

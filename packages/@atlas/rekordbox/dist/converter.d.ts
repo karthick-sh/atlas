@@ -40,6 +40,10 @@ export declare class IntermediateToRekordboxConverter {
     convertTrack(track: Track): RekordboxTrack;
     /**
      * Convert intermediate CuePoint to Rekordbox position mark
+     *
+     * Rekordbox expects each cue point to appear twice:
+     * 1. First with the actual hotcue number and color information
+     * 2. Then with Num="-1" without color information
      */
     private convertCuePoints;
     /**

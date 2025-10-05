@@ -82,10 +82,10 @@ class RekordboxToIntermediateConverter {
             return [];
         const marksArray = Array.isArray(marks) ? marks : [marks];
         return marksArray.map((mark, index) => {
-            const start = parseFloat(mark.$.Start) / 1000; // ms to seconds
+            const start = parseFloat(mark.$.Start); // already in seconds
             const type = mark.$.Type === '4' ? 'loop' : 'cue';
             const loopLength = mark.$.End
-                ? (parseFloat(mark.$.End) - parseFloat(mark.$.Start)) / 1000
+                ? (parseFloat(mark.$.End) - parseFloat(mark.$.Start))
                 : undefined;
             return {
                 id: `${trackId}-cue-${index}`,
@@ -93,7 +93,7 @@ class RekordboxToIntermediateConverter {
                 position: start,
                 type,
                 color: this.convertColor(mark.$.Red, mark.$.Green, mark.$.Blue),
-                hotcueNumber: mark.$.Num ? parseInt(mark.$.Num) : undefined,
+                hotcueNumber: mark.$.Num && mark.$.Num !== '-1' ? parseInt(mark.$.Num) + 1 : undefined,
                 loopLength,
             };
         });
@@ -187,27 +187,44 @@ class IntermediateToRekordboxConverter {
     }
     /**
      * Convert intermediate CuePoint to Rekordbox position mark
+     *
+     * Rekordbox expects each cue point to appear twice:
+     * 1. First with the actual hotcue number and color information
+     * 2. Then with Num="-1" without color information
      */
     convertCuePoints(cuePoints) {
-        return cuePoints.map((cue) => {
-            const start = (cue.position * 1000).toString(); // seconds to ms
+        const marks = [];
+        for (const cue of cuePoints) {
+            const start = cue.position.toString(); // already in seconds
             const end = cue.loopLength !== undefined
-                ? ((cue.position + cue.loopLength) * 1000).toString()
+                ? (cue.position + cue.loopLength).toString()
                 : undefined;
             const rgb = this.convertColorToRGB(cue.color);
-            return {
+            // First entry: with hotcue number and color
+            marks.push({
                 $: {
-                    Name: cue.name,
+                    Name: cue.name || '',
                     Type: cue.type === 'loop' ? '4' : '0',
                     Start: start,
                     End: end,
-                    Num: cue.hotcueNumber?.toString(),
-                    Red: rgb.red,
-                    Green: rgb.green,
-                    Blue: rgb.blue,
+                    Num: cue.hotcueNumber ? (cue.hotcueNumber - 1).toString() : '0',
+                    Red: rgb.red || '255',
+                    Green: rgb.green || '255',
+                    Blue: rgb.blue || '255',
                 },
-            };
-        });
+            });
+            // Second entry: with Num="-1" and no color
+            marks.push({
+                $: {
+                    Name: cue.name || '',
+                    Type: cue.type === 'loop' ? '4' : '0',
+                    Start: start,
+                    End: end,
+                    Num: '-1',
+                },
+            });
+        }
+        return marks;
     }
     /**
      * Convert hex color to RGB values

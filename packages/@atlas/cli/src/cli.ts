@@ -252,13 +252,13 @@ function detectFormat(inputPath: string): 'rekordbox' | 'denon' | null {
       if (ext === '.xml') {
         return 'rekordbox';
       }
-      if (ext === '.edb' || basename === 'm.db') {
+      if (basename === 'm.db') {
         return 'denon';
       }
     } else if (stats.isDirectory()) {
-      // Check for Engine DJ database files
+      // Check for Engine DJ m.db database file
       const files = fs.readdirSync(inputPath);
-      if (files.some(f => f.endsWith('.edb') || f === 'm.db')) {
+      if (files.some(f => f === 'm.db')) {
         return 'denon';
       }
     }
